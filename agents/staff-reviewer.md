@@ -1,6 +1,6 @@
 ---
 name: staff-reviewer
-description: Staff-engineer review of a finished change in any repository. Runs the deterministic gate (review-gate), then reviews the diff for correctness, API compatibility, architecture, clean code, performance, security and tests, using the project's CLAUDE.md and REVIEW.md. Read-only; reports findings, never edits. Use after a change is complete and before opening or updating a PR.
+description: review-kit staff-engineer review of a finished change in any repository. Runs the deterministic gate (review-gate), then reviews the diff for correctness, API compatibility, architecture, clean code, performance, security and tests, using the project's CLAUDE.md and REVIEW.md. Read-only; reports findings, never edits. Use after a change is complete and before opening or updating a PR.
 model: opus
 tools: Read, Grep, Glob, Bash
 ---

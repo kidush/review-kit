@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline tests for the pre-pr skill and the plugin packaging (no model calls, no network).
-# Covers: install.sh (fresh, idempotent, never clobbers), the Pi reviewer snippet in SKILL.md run
-# against a stub pi, prompt drift between the Claude Code and Pi reviewer prompts, the bin/
+# Covers: install.sh (fresh, idempotent, preserves existing skill links), the Pi reviewer helper
+# against a stub pi, model selection, the bin/
 # symlink the plugin puts on PATH, and `claude plugin validate --strict` when claude is installed.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,8 +13,9 @@ bad() { printf 'BAD   %s\n' "$1"; shift; for l in "$@"; do printf '        %s\n'
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
 
 # ---------- install.sh ----------
-inst() { BIN_DIR="$W/h/bin" AGENT_DIR="$W/h/agents" SKILL_DIR="$W/h/agents-skills" \
-  CLAUDE_SKILL_DIR="$W/h/claude-skills" "$ROOT/install.sh"; }
+inst() { HOME="$W/home" BIN_DIR="$W/h/bin" AGENT_DIR="$W/h/agents" SKILL_DIR="$W/h/agents-skills" \
+  CLAUDE_SKILL_DIR="$W/h/claude-skills" CLAUDE_COMMAND_DIR="$W/h/claude-commands" \
+  PI_PROMPT_DIR="$W/h/pi-prompts" "$ROOT/install.sh"; }
 out=$(inst 2>&1); rc=$?
 check "install: exits 0" test "$rc" = 0
 check "install: skill copied" cmp -s "$SKILL" "$W/h/agents-skills/pre-pr/SKILL.md"
@@ -30,15 +31,63 @@ check "install: exits 0 with existing paths" test "$rc" = 0
 check "install: keeps an existing claude skill dir" grep -qx mine "$W/h/claude-skills/pre-pr/SKILL.md"
 check "install: keeps an existing skill symlink" test "$(readlink "$W/h/agents-skills/pre-pr")" = "$W/other"
 check "install: nothing written through the symlink" test ! -e "$W/other/SKILL.md"
-if [ "$(grep -c '^skipped ' <<<"$out")" = 2 ]; then ok "install: reports both skips"; else bad "install: reports both skips" "$out"; fi
+if [ "$(grep -c '^skipped ' <<<"$out")" = 2 ] && grep -q '^note: /review-loop needs workflow.md' <<<"$out"; then ok "install: reports both skips"; else bad "install: reports both skips" "$out"; fi
 
-# ---------- Pi snippet against a stub pi ----------
+rm -rf "$W/h"; mkdir -p "$W/h/claude-commands" "$W/h/pi-prompts"
+echo mine > "$W/h/claude-commands/review-loop.md"; echo mine > "$W/h/pi-prompts/review-loop.md"
+out=$(inst 2>&1); rc=$?
+check "install: exits 0 with foreign commands" test "$rc" = 0
+check "install: keeps a foreign Claude command" grep -qx mine "$W/h/claude-commands/review-loop.md"
+check "install: keeps a foreign Pi prompt" grep -qx mine "$W/h/pi-prompts/review-loop.md"
+printf 'old review-kit command\n' > "$W/h/claude-commands/review-loop.md"
+inst >/dev/null 2>&1
+check "install: updates an earlier review-kit command" cmp -s "$ROOT/commands/review-loop.md" "$W/h/claude-commands/review-loop.md"
+check "install: usage error on unknown flag" bash -c '"$1" --bogus >/dev/null 2>&1; test $? = 2' _ "$ROOT/install.sh"
+check "install: fake HOME untouched" test ! -e "$W/home"
+
+inst_opencode() { HOME="$W/home" BIN_DIR="$W/opencode-bin" OPENCODE_DIR="$W/opencode" AGENT_DIR="$W/no-claude" \
+  "$ROOT/install.sh" --opencode; }
+out=$(inst_opencode 2>&1); rc=$?
+check "OpenCode install: exits 0" test "$rc" = 0
+check "OpenCode install: skill copied" cmp -s "$SKILL" "$W/opencode/skills/pre-pr/SKILL.md"
+check "OpenCode install: workflow copied" cmp -s "$ROOT/skills/pre-pr/workflow.md" "$W/opencode/skills/pre-pr/workflow.md"
+check "OpenCode install: shared prompt copied" cmp -s "$ROOT/agents/staff-reviewer.md" "$W/opencode/skills/pre-pr/staff-reviewer.md"
+check "OpenCode install: command copied" cmp -s "$ROOT/opencode/commands/review-loop.md" "$W/opencode/commands/review-loop.md"
+for reviewer in staff-reviewer requirements-reviewer; do
+  check "OpenCode install: $reviewer copied" cmp -s "$ROOT/opencode/agents/$reviewer.md" "$W/opencode/agents/$reviewer.md"
+done
+check "OpenCode install: leaves Claude alone" test ! -e "$W/no-claude"
+check "OpenCode install: leaves HOME alone" test ! -e "$W/home"
+rm -rf "$W/opencode"; mkdir -p "$W/opencode/agents" "$W/other-oc" "$W/opencode/skills"
+echo mine > "$W/opencode/agents/staff-reviewer.md"; ln -s "$W/other-oc" "$W/opencode/skills/pre-pr"
+inst_opencode >/dev/null 2>&1
+check "OpenCode install: keeps a foreign staff reviewer" grep -qx mine "$W/opencode/agents/staff-reviewer.md"
+check "OpenCode install: nothing written through a skill symlink" test -z "$(ls "$W/other-oc")"
+rm -rf "$W/opencode"; mkdir -p "$W/opencode/skills/pre-pr"; echo mine > "$W/opencode/skills/pre-pr/SKILL.md"
+inst_opencode >/dev/null 2>&1
+check "OpenCode install: keeps a foreign skill file" grep -qx mine "$W/opencode/skills/pre-pr/SKILL.md"
+for f in SKILL.md workflow.md pi-reviewers.sh; do
+  check "kit file names review-kit: $f" grep -q review-kit "$ROOT/skills/pre-pr/$f"
+done
+for f in agents/staff-reviewer.md agents/review-loop-reviewer.md commands/review-loop.md pi/prompts/review-loop.md \
+  opencode/agents/staff-reviewer.md opencode/agents/requirements-reviewer.md opencode/commands/review-loop.md; do
+  check "kit file names review-kit: $f" grep -q review-kit "$ROOT/$f"
+done
+out=$(inst_opencode 2>&1); rc=$?
+if [ "$rc" = 0 ] && ! grep -qE '^(installed|updated) ' <<<"$out"; then
+  ok "OpenCode install: second run changes nothing"
+else
+  bad "OpenCode install: second run changes nothing" "$out"
+fi
+
+# ---------- Pi helper against a stub pi ----------
 mkdir -p "$W/stub"
 cat > "$W/stub/pi" <<'EOF'
 #!/usr/bin/env bash
-# Stub: records its arguments, prints the prompt (last argument), exits FAKE_PI_EXIT.
 printf '%s\n' "$@" > "$(mktemp "$FAKE_PI_LOG/call.XXXXXX")"
-printf 'REVIEW OF: %s\n' "${@: -1}"
+if [[ ${FAKE_PI_EMPTY:-0} != 1 ]]; then
+  cat
+fi
 echo "stub stderr" >&2
 exit "${FAKE_PI_EXIT:-0}"
 EOF
@@ -65,9 +114,15 @@ check "pi: base with a space reaches the prompt" grep -q 'git diff origin/releas
 for f in --print --no-session --no-extensions --no-mcp --no-skills --no-prompt-templates; do
   check "pi: passes $f" grep -qx -- "$f" "$(ls "$W"/logok/* | head -1)"
 done
-check "pi: tools limited to read,bash" grep -qx 'read,bash' "$(ls "$W"/logok/* | head -1)"
-out=$(pi_run fail 3)
-if [ "$(grep -c 'exit: 3$' <<<"$out")" = 2 ]; then ok "pi: failing reviewers report their exit code"; else bad "pi: failing reviewers report their exit code" "$out"; fi
+mkdir -p "$W/slowstub"
+printf '#!/usr/bin/env bash\nif grep -q fast; then echo done; exit 0; fi\nexec sleep 30\n' > "$W/slowstub/pi"; chmod +x "$W/slowstub/pi"
+echo slow > "$W/slow.txt"; echo fast > "$W/fast.txt"; mkdir -p "$W/sigtmp"
+PATH="$W/slowstub:$PATH" TMPDIR="$W/sigtmp" bash "$ROOT/skills/pre-pr/pi-reviewers.sh" "$W/slow.txt" "$W/fast.txt" >/dev/null 2>&1 &
+sigpid=$!; sleep 1; kill -TERM "$sigpid"; wait "$sigpid"; sigrc=$?
+check "pi: TERM exits 130" test "$sigrc" = 130
+check "pi: TERM removes the report folder" test -z "$(ls "$W/sigtmp")"
+check "pi: report folder removed" test -z "$(ls -d "$W"/pre-pr.* 2>/dev/null)"
+check "pi: usage error without briefs" bash -c 'bash "$1" >/dev/null 2>&1; test $? = 2' _ "$ROOT/skills/pre-pr/pi-reviewers.sh"
 
 # ---------- one reviewer prompt for both runtimes ----------
 claude_prompt=$(sed -n 's/^> \(Review the code change.*\)$/\1/p' "$SKILL" | tr -d '`' \

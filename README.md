@@ -45,7 +45,8 @@ review before a PR"). It does not install anything for Pi or for plain shell use
 **`install.sh`** (Claude Code, Pi and the shell):
 
 ```bash
-./install.sh   # idempotent; never overwrites a path it did not create
+./install.sh   # idempotent; updates review-kit files, keeps other files and symlinks it finds at its
+               # skill, command, prompt and reviewer paths (review-gate and agents/staff-reviewer.md are replaced)
 ```
 
 | What | Where | Override |
@@ -55,10 +56,30 @@ review before a PR"). It does not install anything for Pi or for plain shell use
 | `staff-reviewer` agent | `~/.claude/agents` | `AGENT_DIR` |
 | `pre-pr` skill (Pi reads it here) | `~/.agents/skills/pre-pr` | `SKILL_DIR` |
 | link for Claude Code | `~/.claude/skills/pre-pr` -> the folder above | `CLAUDE_SKILL_DIR` |
+| `/review-loop` in Claude Code | `~/.claude/commands` | `CLAUDE_COMMAND_DIR` |
+| `/review-loop` in Pi | `~/.pi/agent/prompts` | `PI_PROMPT_DIR` (or `PI_CODING_AGENT_DIR`) |
 
-A project-level `.claude/skills/pre-pr` overrides the installed one, so delete project copies you want to
-replace. The skill reads the base, the test command and the rules from the project (`.review-gate.sh`,
-`CLAUDE.md`, `REVIEW.md`), so it holds no project details itself.
+In either CLI, run `/review-loop` with an optional base ref. For Claude Code, start the session with
+`claude --model opus` if Opus is not your default. The slash command selects Opus for its turn, and the
+child reviewers use the `fable` alias. Pi keeps the current session model as driver (start with
+`pi --model openai/gpt-6.2-sol` to select Sol) and uses two fresh Astra runs at high effort. Set
+`REVIEW_KIT_PI_MODEL` to override the Pi reviewer model. Run `/reload` in Pi to load a newly installed template.
+The loop commits only when asked. It writes the `pre-pr-passed` marker only when the reviewed tree is committed, so
+after a clean round on uncommitted work, commit the reviewed files and let the loop write the marker.
+
+**OpenCode V2** (can coexist with either installation above):
+
+```bash
+./install.sh --opencode
+```
+
+Run `/review-loop` or `/review-loop origin/main` from the project session, or ask the agent to use
+`@pre-pr`. The command uses the same skill, gate, and shared staff prompt. Reviewers run in fresh
+child sessions and inherit the parent model unless configured otherwise. If the project already
+defines Claude staff or business-rules reviewers, OpenCode uses their review instructions.
+Use an agent with permission to launch subagents and apply verified fixes for the full loop.
+The installer updates the review-kit files under `$XDG_CONFIG_HOME/opencode` (default
+`~/.config/opencode`) and installs the gate under `~/.local/bin`.
 
 ## Per-project setup
 

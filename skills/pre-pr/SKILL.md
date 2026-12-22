@@ -1,10 +1,11 @@
 ---
 name: pre-pr
-description: Review loop to run before opening or updating a pull request, in any repository. Runs simplify once (Claude Code only), then each round runs review-gate and two independent clean-context reviewers, fixes the verified findings, and repeats until a round is clean or 3 rounds pass. Use before creating a PR, when asked to run pre-pr or the pre-PR checks, or when a require-pre-pr hook blocks a PR.
+description: Review a finished change before opening or updating a pull request. Run the review gate and two independent reviewers, verify their findings, and fix confirmed blockers. Use when asked to run the pre-PR checks or review loop, or when a require-pre-pr hook blocks a PR.
 argument-hint: "[base ref]"
+model: opus
 ---
 
-# Pre-PR review loop
+# Pre-PR review loop (review-kit)
 
 ## Base
 
