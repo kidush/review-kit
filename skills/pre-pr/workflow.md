@@ -9,6 +9,8 @@ If the project has `.claude/skills/review-loop/SKILL.md`, its scope, test, triag
 - **Base:** run `git fetch` if a remote exists, then use the explicit argument (stop if it is invalid), the project's documented or configured base, `origin/HEAD`, or the first of `origin/main`, `origin/master`, `main`, `master`. If none resolves, use `HEAD` and report that only uncommitted changes are in scope.
 - **Baseline:** resolve the merge base with `HEAD` once. Use that commit in every round.
 - **Change:** everything committed, staged, or unstaged since the baseline, plus this task's untracked files. Run `git add -N -- <path>` on those files so the gate and diff include them, and report it. Stop if there is nothing to review.
+- **Goal:** write what the change is meant to do in a few lines, from the ticket, the acceptance criteria, or the planned PR description.
+- **Counterparts:** list each service on the other side of a contract the change touches (an API it calls, a client, a queue consumer) with its local checkout path. `REVIEW.md` may list them. Ask the user for a path you cannot find.
 
 ## 2. Run the gate
 
@@ -28,10 +30,11 @@ Run the first of these that exists, with `--base <baseline>`: `bin/review-gate` 
 
 ### Briefs
 
-Give each reviewer the original ticket or acceptance criteria when available, the baseline, the absolute diff path, and the in-scope untracked paths. Ask them to inspect the affected files, related code, and tests, then report:
+Give each reviewer the goal, the original ticket or acceptance criteria when available, the counterparts, the baseline, the absolute diff path, and the in-scope untracked paths. Ask them to inspect the affected files, related code, and tests, and the other side of each contract in the counterpart's checkout, then report:
 
 - a verdict
 - confirmed findings with `path:line`, a concrete failure scenario, and severity (`blocker`, `major`, `minor`, `nit`, or the staff prompt's own scale)
+- any behavior change the goal does not mention
 - anything they could not verify
 
 Add the role's part:
