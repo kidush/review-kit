@@ -1,26 +1,74 @@
-# Shared pre-PR workflow
+# Shared pre-PR workflow (review-kit)
 
-Run in the current implementation session and worktree. If the selected agent cannot launch reviewers or edit files, respect its restrictions and report what it could not do. Such a run has no clean round and writes no marker.
+Run in the current session, from the Git root of the worktree. Read the repo's review guidance first. If this agent cannot launch reviewers or edit files, report what it could not do; that run has no clean round.
 
-1. Find the Git root and read its review guidance. Use the original ticket or acceptance criteria when available. If `.claude/skills/review-loop/SKILL.md` exists, use its project-specific scope, test, triage, fix, and stop rules with this workflow's launcher. It cannot relax the missing-gate, incomplete-review, three-round, or marker rules below.
-2. Choose the base: explicit argument, project's documented or configured base, remote default (`origin/HEAD`), then the first available of `origin/main`, `origin/master`, `main`, or `master`. Run `git fetch` first when a remote exists, so a remote base is current. If none resolves, use `HEAD` and state that only uncommitted changes are in scope. Reject an invalid explicit base. Resolve the merge base with `HEAD` once and keep that commit fixed. Review committed, staged, and unstaged changes relative to it, plus untracked paths that belong to this task. Mark those untracked paths with `git add -N -- <path>` so the gate and the diff include them, and say so in the report. Stop if there is nothing to review.
-3. Run the project's `./bin/review-gate` if available, otherwise `review-gate` on PATH, the installed `~/.local/bin/review-gate`, or `../../review-gate` relative to this file in a source or plugin checkout. If none exists, stop and tell the user to run review-kit's `install.sh`: a missing gate is never a pass. Pass the fixed baseline commit as `--base`, and keep its exit status and output. Exit 1 means a check failed: fix each `FAIL` line in this change. Exit 2 is a usage or setup error: stop and report it. When the gate skips tests, run the tests that the project documents for the changed code; if none are documented, write "tests not run". Never claim tests passed without a run. New behavior without a test is a finding.
-4. Right after the gate exits 0, record the reviewed content: `git diff --binary --no-color --no-ext-diff --no-renames --src-prefix=a/ --dst-prefix=b/ <baseline> | git hash-object --stdin` (fixed options, so user diff settings do not change the hash). Save the tracked diff against the baseline in a private temporary file outside the repo. Prepare the two briefs below and launch both reviewers in fresh contexts. Omit the implementation discussion, the other reviewer's findings, and earlier rounds' findings: each round is a full fresh review. Never replace the pair with one review, and do not invoke this workflow recursively. Wait for both reports before editing. Then remove the temporary diff and any brief files. If the hash changed before both reports arrived, the round is not clean.
-5. Verify and deduplicate the findings. Drop a finding that you cannot confirm by reading the code it depends on. Must-fix findings are `blocker`, `major`, and the staff reviewer's `important`, when this change causes them. Report `minor`, `nit`, and `pre-existing` findings; fix them only in a round that already has must-fix edits. Fix the must-fix findings, add a regression test when a test can show the bug, run the relevant checks, and repeat with fresh reviewers. A round is clean only when both reviewers returned a complete report with a verdict, the gate exits 0, the tests pass or are reported as not run, neither reviewer has a verified must-fix finding (`APPROVE WITH NITS` counts as approval), and nothing in scope changed after the gate ran. Any edit after the gate ran makes the round unclean. Stop at the first clean round, when no further verified fixes can be made, or after three rounds. When the loop stops without a clean round, report the open findings and ask the user how to continue. A failed or missing report is incomplete. If the last round ends with edits, report that the final diff has not been re-reviewed.
+If the project has `.claude/skills/review-loop/SKILL.md`, its scope, test, triage, fix, and stop rules apply, with the launchers below. It cannot relax the missing-gate, complete-report, three-round, or marker rules.
 
-## Reviewer briefs
+## 1. Fix the scope
 
-Give both reviewers the original requirements, baseline, absolute diff path, and in-scope untracked paths. Ask them to inspect the affected files, related code and tests, and to report a verdict, confirmed findings with severity (`blocker`, `major`, `minor`, or `nit`, or the staff prompt's own scale) and `path:line`, a concrete failure scenario, and anything they could not verify. Reviewers only report; they do not edit files, run the gate, or delegate.
+- **Base:** run `git fetch` if a remote exists, then use the explicit argument (stop if it is invalid), the project's documented or configured base, `origin/HEAD`, or the first of `origin/main`, `origin/master`, `main`, `master`. If none resolves, use `HEAD` and report that only uncommitted changes are in scope.
+- **Baseline:** resolve the merge base with `HEAD` once. Use that commit in every round.
+- **Change:** everything committed, staged, or unstaged since the baseline, plus this task's untracked files. Run `git add -N -- <path>` on those files so the gate and diff include them, and report it. Stop if there is nothing to review.
 
-- **Staff:** Include the gate result. Use `.claude/agents/staff-reviewer.md` from the project if present, else `staff-reviewer.md` next to this workflow (or `../../agents/staff-reviewer.md` in a source or plugin checkout). Ask the reviewer to follow its review criteria, ignoring the frontmatter and any instructions to run the gate or shell commands.
-- **Requirements:** Use `.claude/agents/business-rules-reviewer.md` from the project if present. Otherwise check the requirements against the changed behavior and relevant product or contract docs. Ask the reviewer to follow the prompt's review criteria and raise questions for ambiguous requirements.
+## 2. Run the gate
 
-## Launchers
+Run the first of these that exists, with `--base <baseline>`: `bin/review-gate` at the Git root, `review-gate` on PATH, `~/.local/bin/review-gate`, `../../review-gate` relative to this file. If none exists, stop and tell the user to run review-kit's `install.sh`: a missing gate is never a pass.
 
-- **Claude Code:** Opus drives the loop. Use the Agent tool to launch two `review-loop-reviewer` subagents (named `review-kit:review-loop-reviewer` when using the plugin) in parallel with their respective briefs. Both use `model: fable`. Do not fork the conversation.
-- **Pi:** Write the two briefs to separate files in the same private temporary directory. From the project root run `bash /absolute/path/to/pi-reviewers.sh "$staff_brief" "$requirements_brief"` using the helper next to this workflow. It starts two fresh Astra processes in parallel and prints both reports. A nonzero exit or missing verdict means the review is incomplete.
-- **OpenCode:** Launch the `staff-reviewer` and `requirements-reviewer` subagents in parallel with their respective briefs. Resume triage when OpenCode delivers both reports.
+- Exit 1: fix each `FAIL` line and rerun.
+- Exit 2 is a usage or setup error: stop and report it.
+- Tests skipped: run the project's documented tests for the changed code. If none are documented or they cannot run, report "tests not run" and why.
 
-## Finish
+## 3. Review
 
-Report the scope, gate and test results, reviewer verdicts, fixes, and open issues. Do not commit or push unless requested. For compatibility with the existing pre-PR hook, the marker is `git rev-parse HEAD > "$(git rev-parse --git-dir)/pre-pr-passed"`. Write it only after a clean round, only when `git status --porcelain` shows no tracked or in-scope untracked change, and only when the hash command run with `<baseline> HEAD` equals the hash recorded for that clean round. Never mark an uncommitted diff as approved for a commit. If the clean round ends with uncommitted changes, say that the marker was not written. When the user then asks for a commit, commit the reviewed files with no edits and apply the same checks. If the hashes differ, or the recorded hash is not available in this session, run another round instead.
+1. Right after the gate exits 0, record the content hash. The fixed options keep user diff settings from changing it:
+   `git diff --binary --no-color --no-ext-diff --no-renames --src-prefix=a/ --dst-prefix=b/ <baseline> | git hash-object --stdin`
+2. Save the diff against the baseline to a private temporary file outside the repo.
+3. Launch both reviewers in parallel, in fresh contexts, with the briefs below. Every round is a full review: leave out the implementation discussion, the other reviewer's findings, and earlier findings.
+4. Wait for both reports before editing, then delete the temporary files.
+
+### Briefs
+
+Give each reviewer the original ticket or acceptance criteria when available, the baseline, the absolute diff path, and the in-scope untracked paths. Ask them to inspect the affected files, related code, and tests, then report:
+
+- a verdict
+- confirmed findings with `path:line`, a concrete failure scenario, and severity (`blocker`, `major`, `minor`, `nit`, or the staff prompt's own scale)
+- anything they could not verify
+
+Add the role's part:
+
+- **Staff:** the gate result, and the review criteria in the project's `.claude/agents/staff-reviewer.md`, else `staff-reviewer.md` next to this file, else `../../agents/staff-reviewer.md`. Tell the reviewer to ignore its frontmatter and any instructions to run the gate or shell commands.
+- **Requirements:** the review criteria in the project's `.claude/agents/business-rules-reviewer.md`, else check the changed behavior against the requirements and the relevant product or contract docs. Ambiguous requirements become questions.
+
+### Launchers
+
+- **Claude Code:** two `review-loop-reviewer` subagents (`review-kit:review-loop-reviewer` from the plugin), with `model: fable`.
+- **Pi:** write each brief to its own file next to the temporary diff, then from the Git root run `bash <this directory>/pi-reviewers.sh <staff-brief> <requirements-brief>`. A nonzero exit means the review is incomplete.
+- **OpenCode:** the `staff-reviewer` and `requirements-reviewer` subagents.
+
+## 4. Triage and repeat
+
+Drop any finding you cannot confirm by reading the code it depends on. Then:
+
+- **Must fix:** `blocker`, `major`, or `important` findings caused by this change. New behavior without a test is also a finding. Add a regression test when a test can show the bug.
+- **Report only:** `minor`, `nit`, and `pre-existing`. Fix these only in a round that already has must-fix edits.
+
+After any fix, start a new round from section 2 (the gate) with fresh reviewers. A round is clean only when:
+
+- the gate exits 0, and tests pass or are reported as not run
+- both reviewers returned a complete report with a verdict
+- no verified must-fix finding remains (`APPROVE WITH NITS` counts as approval)
+- the content hash is unchanged. Any edit after the gate ran makes the round unclean.
+
+Stop at the first clean round, when no more verified fixes are possible, or after three rounds. Without a clean round, report the open findings, say if the final edits were not re-reviewed, and ask the user how to continue.
+
+## 5. Finish
+
+Report the scope, gate and test results, both verdicts, fixes, and open issues. Commit or push only when asked.
+
+The pre-PR hook reads a marker: `git rev-parse HEAD > "$(git rev-parse --git-dir)/pre-pr-passed"`. Write it only when all of these are true:
+
+- the last round was clean
+- `git status --porcelain` shows no tracked or in-scope untracked change
+- the hash command, run with `<baseline> HEAD`, gives the clean round's hash
+
+Never mark an uncommitted diff as approved: report that the marker was not written. If the user then asks for a commit, commit the reviewed files unedited, then write the marker if the three conditions hold. If the hash differs or is no longer available, run another round.
