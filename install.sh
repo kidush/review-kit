@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs review-gate and the require-pre-pr hook to ~/.local/bin, the staff-reviewer agent to ~/.claude/agents, and the
-# pre-pr skill to ~/.agents/skills (read by Pi) with a ~/.claude/skills symlink (read by Claude Code).
+# Installs review-gate, the require-pre-pr hook, the reviewers, and the pre-pr skill for Claude Code and Pi.
+# With --opencode, installs the OpenCode skill, reviewers, and command instead.
 # Idempotent: re-running updates changed files and reports unchanged ones.
 # Use this or the review-kit plugin, not both: both together give two copies of the agent and skill.
 set -euo pipefail
@@ -52,6 +52,18 @@ path_note() {
 }
 
 put "$KIT/review-gate" "$BIN_DIR/review-gate" 755
+if [[ ${1:-} == --opencode ]]; then
+  if [ -L "$OPENCODE_DIR/skills/pre-pr" ]; then
+    echo "skipped  $OPENCODE_DIR/skills/pre-pr (is a symlink to $(readlink "$OPENCODE_DIR/skills/pre-pr"); remove it to install)"
+  else
+    put_skill "$OPENCODE_DIR/skills/pre-pr"
+  fi
+  put_kit "$KIT/opencode/agents/staff-reviewer.md" "$OPENCODE_DIR/agents/staff-reviewer.md" 644
+  put_kit "$KIT/opencode/agents/requirements-reviewer.md" "$OPENCODE_DIR/agents/requirements-reviewer.md" 644
+  put_kit "$KIT/opencode/commands/review-loop.md" "$OPENCODE_DIR/commands/review-loop.md" 644
+  path_note
+  exit
+fi
 put "$KIT/hooks/require-pre-pr.sh" "$BIN_DIR/require-pre-pr" 755
 put "$KIT/agents/staff-reviewer.md" "$AGENT_DIR/staff-reviewer.md" 644
 put_kit "$KIT/agents/review-loop-reviewer.md" "$AGENT_DIR/review-loop-reviewer.md" 644

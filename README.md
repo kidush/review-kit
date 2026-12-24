@@ -6,9 +6,9 @@ A shared pre-PR review kit:
   "changed source needs a changed test", tests, plus project rules). Exit `0` pass, `1` a check failed, `2` usage/setup error.
 - **`agents/staff-reviewer.md`** — a read-only Claude Code subagent with fresh context: runs the gate, then
   reviews the diff (incl. a dedicated security pass) using the project's `CLAUDE.md` + `REVIEW.md`.
-- **`skills/pre-pr`** - the pre-PR review loop: simplify once, then per round the gate, two independent
-  clean-context reviewers (plus `staff-reviewer` when installed), verified fixes, at most 3 rounds. Works in
-  Claude Code and in Pi (two `pi --print` reviewer processes instead of subagents).
+- **`skills/pre-pr`** - one pre-PR loop across Claude Code, Pi, and OpenCode: the gate, two independent
+  reviewers (staff and requirements), verified fixes, and at most 3 rounds. `workflow.md` holds the rules. It
+  includes worktree changes and only commits when asked.
 - **`hooks/require-pre-pr.sh`** - an optional Claude Code hook that blocks `gh pr create` until `pre-pr`
   recorded a pass for the current commit.
 - **Per-project config**: `.review-gate.sh` (checks) and `REVIEW.md` (review knowledge, including the
@@ -38,7 +38,7 @@ Pick one of the two. Both together give two copies of the agent and the skill.
 /plugin install review-kit@review-kit
 ```
 
-The plugin provides `review-kit:staff-reviewer`, `review-kit:pre-pr`, and puts `review-gate` on PATH
+The plugin provides `/review-kit:review-loop`, `review-kit:pre-pr` and the reviewer definitions. It puts `review-gate`
 and the `require-pre-pr` hook script on PATH (from `bin/`), but does not turn the hook on (see "Require the
 review before a PR"). It does not install anything for Pi or for plain shell use outside Claude Code.
 
@@ -53,8 +53,8 @@ review before a PR"). It does not install anything for Pi or for plain shell use
 |---|---|---|
 | `review-gate` | `~/.local/bin` | `BIN_DIR` |
 | `require-pre-pr` hook | `~/.local/bin` | `BIN_DIR` |
-| `staff-reviewer` agent | `~/.claude/agents` | `AGENT_DIR` |
-| `pre-pr` skill (Pi reads it here) | `~/.agents/skills/pre-pr` | `SKILL_DIR` |
+| `staff-reviewer` and `review-loop-reviewer` agents | `~/.claude/agents` | `AGENT_DIR` |
+| `pre-pr` skill: `SKILL.md`, `workflow.md`, `pi-reviewers.sh`, `staff-reviewer.md` (Pi reads it here) | `~/.agents/skills/pre-pr` | `SKILL_DIR` |
 | link for Claude Code | `~/.claude/skills/pre-pr` -> the folder above | `CLAUDE_SKILL_DIR` |
 | `/review-loop` in Claude Code | `~/.claude/commands` | `CLAUDE_COMMAND_DIR` |
 | `/review-loop` in Pi | `~/.pi/agent/prompts` | `PI_PROMPT_DIR` (or `PI_CODING_AGENT_DIR`) |
@@ -176,7 +176,7 @@ Inputs: `base`, `setup`, `skip-tests` (default true), `kit-repo`, `kit-ref`.
 tests/equiv.sh           # review-gate scenarios on a synthetic Rails-like repo
 tests/container-mode.sh  # review-gate docker exec mode, with a fake docker
 tests/require-pre-pr.sh  # the hook: which commands it blocks, no repository code run, speed
-tests/pre-pr.sh          # install.sh, the Pi snippet against a stub pi, prompt drift, plugin validate,
+tests/pre-pr.sh          # install.sh, the Pi reviewer helper against a stub pi, workflow rules, plugin validate,
                          # and the eval fixtures (each builds, passes its tests and the gate, bug is real)
 ```
 
