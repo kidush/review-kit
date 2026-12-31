@@ -47,6 +47,7 @@ Add the role's part:
 - **Claude Code:** two `review-loop-reviewer` subagents (`review-kit:review-loop-reviewer` from the plugin), with `model: fable`.
 - **Pi:** write each brief to its own file next to the temporary diff, then from the Git root run `bash <this directory>/pi-reviewers.sh <staff-brief> <requirements-brief>`. A nonzero exit means the review is incomplete.
 - **OpenCode:** the `staff-reviewer` and `requirements-reviewer` subagents.
+- **Antigravity:** two parallel read-only `research` subagents (`TypeName: "research"`, `Model: "pro"` unless the user asks for another tier). Because Antigravity's read-only subagents cannot read files outside the workspace, inline the staff review criteria in the staff brief and have both reviewers inspect the diff via `git diff <baseline>` (plus any in-scope untracked paths) instead of an external diff file.
 
 ## 4. Triage and repeat
 

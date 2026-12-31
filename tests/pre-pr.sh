@@ -143,7 +143,7 @@ check "pi: usage error without briefs" bash -c 'bash "$1" >/dev/null 2>&1; test 
 WF="$ROOT/skills/pre-pr/workflow.md"
 for phrase in 'a missing gate is never a pass' 'Exit 2 is a usage or setup error' 'after three rounds' \
   'Any edit after the gate ran makes the round unclean' 'git add -N' 'git hash-object --stdin' \
-  'both reviewers returned a complete report' 'pre-pr-passed' 'Never mark an uncommitted diff as approved' 'review-loop-reviewer' 'model: fable' \
+  'both reviewers returned a complete report' 'pre-pr-passed' 'Never mark an uncommitted diff as approved' 'review-loop-reviewer' 'model: fable' 'Antigravity' 'TypeName: "research"' \
   '**Goal:**' '**Counterparts:**' 'any behavior change the goal does not mention'; do
   check "workflow keeps: $phrase" grep -Fq -- "$phrase" "$WF"
 done
