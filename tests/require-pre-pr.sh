@@ -48,4 +48,50 @@ fast "cat > out.py <<'PY'${nl}${code}${nl}PY" 300
 # No usable directory to check fails closed.
 got=$(printf '%s' '{"tool_input":{"command":"gh pr create"},"cwd":"/nonexistent"}' | CLAUDE_PROJECT_DIR=/nonexistent2 bash "$H" 2>/dev/null; echo $?)
 if [ "$got" = 2 ]; then echo "ok 2: no usable directory"; else echo "FAIL want=2 got=$got: no usable directory"; fails=$((fails+1)); fi
+
+# Claude command mentioning "toolCall" keeps Claude's contract (empty stdout on allow, exit 2 + stderr on deny).
+out=$(jq -n --arg d "$T/a" '{tool_input:{command:"git commit -m \"handle toolCall\""},cwd:$d}' | bash "$H" 2>"$T/err"); rc=$?
+if [[ $rc == 0 && -z $out ]]; then echo "ok claude non-PR mentioning toolCall"; else echo "FAIL claude non-PR toolCall: rc=$rc out=$out"; fails=$((fails+1)); fi
+out=$(jq -n --arg d "$T/b" '{tool_input:{command:"gh pr create --title \"handle \\\"toolCall\\\"\""},cwd:$d}' | bash "$H" 2>"$T/err"); rc=$?
+if [[ $rc == 2 && -z $out ]] && grep -q 'No passing' "$T/err"; then echo "ok claude PR mentioning toolCall"; else echo "FAIL claude PR toolCall: rc=$rc out=$out err=$(cat "$T/err")"; fails=$((fails+1)); fi
+
+# Antigravity PreToolUse contract: toolCall.args.CommandLine -> exit 0 + {"decision":"allow"|"deny"} on stdout.
+run_agy() { printf %s "$2" >"$T/cmd"; jq -n --rawfile c "$T/cmd" --arg d "$1" \
+  '{toolCall:{id:"t1",name:"run_command",args:{CommandLine:$c}},cwd:$d,workspacePaths:[$d],hookEventName:"PreToolUse"}' \
+  | bash "$H" >"$T/out" 2>"$T/err"; echo $?; }
+expect_agy() { local want=$1 dir=$2 cmd=$3 re=${4:-}; local rc dec reason
+  rc=$(run_agy "$dir" "$cmd")
+  dec=$(jq -r '.decision // empty' "$T/out" 2>/dev/null)
+  reason=$(jq -r '.reason // empty' "$T/out" 2>/dev/null)
+  if [[ $rc != 0 || $dec != "$want" ]] || { [[ -n $re ]] && ! grep -qE "$re" <<<"$reason"; }; then
+    echo "FAIL agy want=$want rc=$rc dec=$dec: ${cmd:0:60} :: $(head -c 200 "$T/out")"
+    fails=$((fails+1))
+  else
+    echo "ok agy $want: ${cmd:0:60}"
+  fi; }
+expect_agy allow "$T/a" 'git status'
+expect_agy allow "$T/a" 'gh pr create --fill'
+expect_agy deny "$T/b" 'gh pr create' 'No passing'
+expect_agy allow "$T/b" "cd \"$T/a\" && gh pr create"
+expect_agy deny "$T/a" 'git push && gh pr create' 'as its own command'
+expect_agy allow "$T/a" 'grep "\"tool_input\"" hooks/require-pre-pr.sh'
+expect_agy deny "$T/b" 'gh pr create --title "preserve \"tool_input\""' 'No passing'
+expect_agy deny '/nonexistent' 'gh pr create' 'Found no directory'
+
+# Antigravity workspacePaths fallback when cwd is omitted, and fail-closed when both are missing.
+rc=$(jq -n --arg d "$T/a" '{toolCall:{name:"run_command",args:{CommandLine:"gh pr create"}},workspacePaths:[$d]}' | bash "$H" >"$T/out" 2>"$T/err"; echo $?)
+dec=$(jq -r '.decision // empty' "$T/out" 2>/dev/null)
+if [[ $rc == 0 && $dec == allow ]]; then echo "ok agy allow: workspacePaths fallback"; else echo "FAIL agy workspacePaths: rc=$rc out=$(cat "$T/out")"; fails=$((fails+1)); fi
+rc=$(printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"gh pr create"}}}' | bash "$H" >"$T/out" 2>"$T/err"; echo $?)
+dec=$(jq -r '.decision // empty' "$T/out" 2>/dev/null)
+if [[ $rc == 0 && $dec == deny ]]; then echo "ok agy deny: missing cwd and workspacePaths"; else echo "FAIL agy missing dir: rc=$rc out=$(cat "$T/out")"; fails=$((fails+1)); fi
+
+# Malformed JSON with "toolCall" fails closed with JSON deny in Antigravity.
+rc=$(printf '%s' '{"toolCall": "gh pr create" broken' | bash "$H" >"$T/out" 2>"$T/err"; echo $?)
+dec=$(jq -r '.decision // empty' "$T/out" 2>/dev/null)
+if [[ $rc == 0 && $dec == deny ]]; then echo "ok agy deny: malformed JSON"; else echo "FAIL agy malformed JSON: rc=$rc out=$(cat "$T/out")"; fails=$((fails+1)); fi
+
+s=$(date +%s%N); run_agy "$T/a" 'git status' >/dev/null; ms=$(( ($(date +%s%N)-s)/1000000 ))
+if (( ms > 200 )); then echo "FAIL agy fast ${ms}ms > 200ms"; fails=$((fails+1)); else echo "ok agy fast ${ms}ms: git status"; fi
+
 [ "$fails" = 0 ] && echo "ALL OK" || { echo "FAILURES: $fails"; exit 1; }

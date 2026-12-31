@@ -6,10 +6,10 @@ A shared pre-PR review kit:
   "changed source needs a changed test", tests, plus project rules). Exit `0` pass, `1` a check failed, `2` usage/setup error.
 - **`agents/staff-reviewer.md`** — a read-only Claude Code subagent with fresh context: runs the gate, then
   reviews the diff (incl. a dedicated security pass) using the project's `CLAUDE.md` + `REVIEW.md`.
-- **`skills/pre-pr`** - one pre-PR loop across Claude Code, Pi, and OpenCode: the gate, two independent
+- **`skills/pre-pr`** - one pre-PR loop across Claude Code, Pi, OpenCode, and Antigravity: the gate, two independent
   reviewers (staff and requirements), verified fixes, and at most 3 rounds. `workflow.md` holds the rules. It
   includes worktree changes and only commits when asked.
-- **`hooks/require-pre-pr.sh`** - an optional Claude Code hook that blocks `gh pr create` until `pre-pr`
+- **`hooks/require-pre-pr.sh`** - an optional Claude Code and Antigravity PreToolUse hook that blocks `gh pr create` until `pre-pr`
   recorded a pass for the current commit.
 - **Per-project config**: `.review-gate.sh` (checks) and `REVIEW.md` (review knowledge, including the
   counterpart services and their local checkout paths) in each repo.
@@ -42,7 +42,7 @@ The plugin provides `/review-kit:review-loop`, `review-kit:pre-pr` and the revie
 and the `require-pre-pr` hook script on PATH (from `bin/`), but does not turn the hook on (see "Require the
 review before a PR"). It does not install anything for Pi or for plain shell use outside Claude Code.
 
-**`install.sh`** (Claude Code, Pi and the shell):
+**`install.sh`** (Claude Code, Pi, Antigravity, and the shell):
 
 ```bash
 ./install.sh   # idempotent; updates review-kit files, keeps other files and symlinks it finds at its
@@ -54,7 +54,7 @@ review before a PR"). It does not install anything for Pi or for plain shell use
 | `review-gate` | `~/.local/bin` | `BIN_DIR` |
 | `require-pre-pr` hook | `~/.local/bin` | `BIN_DIR` |
 | `staff-reviewer` and `review-loop-reviewer` agents | `~/.claude/agents` | `AGENT_DIR` |
-| `pre-pr` skill: `SKILL.md`, `workflow.md`, `pi-reviewers.sh`, `staff-reviewer.md` (Pi reads it here) | `~/.agents/skills/pre-pr` | `SKILL_DIR` |
+| `pre-pr` skill: `SKILL.md`, `workflow.md`, `pi-reviewers.sh`, `staff-reviewer.md` (Pi and Antigravity read it here) | `~/.agents/skills/pre-pr` | `SKILL_DIR` |
 | link for Claude Code | `~/.claude/skills/pre-pr` -> the folder above | `CLAUDE_SKILL_DIR` |
 | `/review-loop` in Claude Code | `~/.claude/commands` | `CLAUDE_COMMAND_DIR` |
 | `/review-loop` in Pi | `~/.pi/agent/prompts` | `PI_PROMPT_DIR` (or `PI_CODING_AGENT_DIR`) |
@@ -66,6 +66,10 @@ child reviewers use the `fable` alias. Pi keeps the current session model as dri
 `REVIEW_KIT_PI_MODEL` to override the Pi reviewer model. Run `/reload` in Pi to load a newly installed template.
 The loop commits only when asked. It writes the `pre-pr-passed` marker only when the reviewed tree is committed, so
 after a clean round on uncommitted work, commit the reviewed files and let the loop write the marker.
+
+In **Antigravity (`agy`)**, `~/.agents/skills/pre-pr` is discovered automatically after running `./install.sh` — ask
+the agent to run `pre-pr` (optionally naming a base ref). Reviewers launch as two parallel read-only `research`
+subagents on `pro` unless you ask for another tier.
 
 **OpenCode V2** (can coexist with either installation above):
 
@@ -129,6 +133,26 @@ needs `jq`. Enable it per project, so it only gates repos that use the loop:
 
 For one person only, point a user or local settings file at `~/.local/bin/require-pre-pr` (from
 `install.sh`) instead. With the plugin only, use step 1: the plugin's folder moves with each update.
+
+**Antigravity (`agy`):** `hooks/require-pre-pr.sh` natively detects Antigravity's `PreToolUse` payload
+(`toolCall.args.CommandLine`) and returns `{"decision":"allow"|"deny"}` on stdout. Copy it to
+`.agents/hooks/require-pre-pr.sh` (or point at `~/.local/bin/require-pre-pr` for personal use) and add
+`.agents/hooks.json` (or `~/.gemini/config/hooks.json`):
+
+```json
+{
+  "require-pre-pr": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          { "type": "command", "command": "./hooks/require-pre-pr.sh", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
+```
 
 What it does, so the blocks make sense:
 

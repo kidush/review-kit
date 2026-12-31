@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs review-gate, the require-pre-pr hook, the reviewers, and the pre-pr skill for Claude Code and Pi.
+# Installs review-gate, the require-pre-pr hook, the reviewers, and the pre-pr skill for Claude Code, Pi, and Antigravity.
 # With --opencode, installs the OpenCode skill, reviewers, and command instead.
 # Idempotent: re-running updates changed files and reports unchanged ones.
 # Use this or the review-kit plugin, not both: both together give two copies of the agent and skill.
